@@ -3,7 +3,7 @@
   "link_handlers": [
     {
       "kind": "file",
-      "pattern": "(?i)\\.(md|markdown|html?|png|jpe?g|webp|gif|svg)(?:[:#].*)?$"
+      "pattern": "(?i)\\.(md|markdown|html?|png|jpe?g|webp|gif|svg|ya?ml|toml|json|jsonl|ini|conf|log|txt|csv|tsv|out|err|py|sh|bash|zsh|sql|rs|jsx?|tsx?)(?:[:#].*)?$"
     }
   ]
 }

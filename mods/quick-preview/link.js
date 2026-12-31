@@ -3,7 +3,9 @@ import { run, panes, spaces, shared, setShared, terminalRows, openOverlay, appHo
 const MD_RE = /\.(md|markdown)$/i;
 const IMG_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 const HTML_RE = /\.html?$/i;
-const FULL_PATH_RE = /(?:file:\/\/(?:localhost)?|\/|~\/|\.\.?\/)[^\s"'`<>()[\]]+\.(?:md|markdown|html?|png|jpe?g|webp|gif|svg)(?:[:#][^\s"'`<>()[\]]*)?/gi;
+const CODE_RE = /\.(ya?ml|toml|json|ini|conf|py|sh|bash|zsh|sql|rs|jsx?|tsx?)$/i;
+const TEXT_RE = /\.(log|txt|csv|tsv|jsonl|out|err)$/i;
+const FULL_PATH_RE = /(?:file:\/\/(?:localhost)?|\/|~\/|\.\.?\/)[^\s"'`<>()[\]]+\.(?:md|markdown|html?|png|jpe?g|webp|gif|svg|ya?ml|toml|json|jsonl|ini|conf|log|txt|csv|tsv|out|err|py|sh|bash|zsh|sql|rs|jsx?|tsx?)(?:[:#][^\s"'`<>()[\]]*)?/gi;
 
 const TB_BIN = "/opt/homebrew/bin/terminal-browser";
 
@@ -133,6 +135,8 @@ export async function handleLink(click) {
   let kind = null;
   if (MD_RE.test(path)) kind = "markdown";
   else if (IMG_RE.test(path)) kind = "image";
+  else if (CODE_RE.test(path)) kind = "code";
+  else if (TEXT_RE.test(path)) kind = "text";
   else return "pass";
 
   const existing = tabId

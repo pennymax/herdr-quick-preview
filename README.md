@@ -6,7 +6,12 @@ A native GPUI **Markdown & Image** quick-preview mod for the [Herdr](https://her
 
 ## Features
 
-- **Markdown, Images & HTML in one mod**: `.md`, `.markdown`, `.html`, `.htm`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`.
+- **All common files in one lightweight mod**:
+  - **Markdown**: `.md`, `.markdown` (native rendering, collapsible Outline, Preview/Source toggle, relative links)
+  - **Images**: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg` (full-color, aspect-fitted, resolution display)
+  - **HTML**: `.html`, `.htm` (in-app via `terminal-browser` + ephemeral mesh HTTP server)
+  - **Configs & Code**: `.yaml`, `.yml`, `.toml`, `.json`, `.ini`, `.conf`, `.py`, `.sh`, `.bash`, `.zsh`, `.sql`, `.rs`, `.js`, `.jsx`, `.ts`, `.tsx` (fenced code view with `Raw` toggle, 200 KB cap)
+  - **Logs & Text**: `.log`, `.txt`, `.csv`, `.tsv`, `.jsonl`, `.out`, `.err` (fast plain-text view; files over 200 KB automatically `tail -n 500` for logs/JSONL or `head -c 200KB` for CSV/text so huge training logs open instantly)
 - **Local & Remote `hc` machines**:
   - Markdown: reads via `readTextFile(..., { on: machine })`.
   - Images: streams raw bytes over `hc exec --on <machine>` (no base64 / `ARG_MAX` limits).

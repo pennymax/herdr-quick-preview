@@ -2,6 +2,14 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, TextView, ScrollHandle } from "gpui-base";
 import { props, theme, exec, readTextFile, closeOverlay, run, checking, appHome, home, shared, panes } from "herdr";
 
+const MAX_TEXT_BYTES = 200 * 1024;
+const TAIL_EXTS = new Set(["log", "jsonl", "out", "err"]);
+const CODE_LANG = {
+  yml: "yaml", yaml: "yaml", toml: "toml", json: "json", ini: "ini", conf: "ini",
+  py: "python", sh: "bash", bash: "bash", zsh: "bash", sql: "sql",
+  rs: "rust", js: "javascript", jsx: "jsx", ts: "typescript", tsx: "tsx",
+};
+
 function extOf(path) {
   const m = (path ?? "").match(/\.([a-zA-Z0-9]+)$/);
   return m ? m[1].toLowerCase() : "png";
@@ -91,6 +99,7 @@ export default class QuickPreview extends View {
     this.loading = true;
     this.error = null;
     this.text = "";
+    this.truncNote = null;
     this.imageRelPath = null;
     this.imgDim = null;
     this.viewSize = { width: 880, height: 600 };
@@ -108,15 +117,63 @@ export default class QuickPreview extends View {
     const runId = ++this.seq;
     this.loading = true;
     this.error = null;
+    this.truncNote = null;
     this.imageRelPath = null;
     this.imgDim = null;
     cx.notify();
 
     if (this.kind === "markdown") {
       this.loadMarkdown(runId, cx);
+    } else if (this.kind === "code" || this.kind === "text") {
+      this.loadTextOrCode(runId, cx);
     } else {
       this.loadImage(runId, cx);
     }
+  }
+
+  loadTextOrCode(runId, cx) {
+    const ext = extOf(this.path);
+    const isTail = TAIL_EXTS.has(ext);
+    const targetPath = this.machine ? this.path : expandLocal(this.path);
+    cx.spawn(async (cx) => {
+      try {
+        // Bounded read on local or remote host: avoid loading huge logs/CSVs into memory
+        const script = [
+          'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac',
+          '[ -f "$p" ] || { echo "File not found: $p" >&2; exit 1; }',
+          'sz=$(wc -c < "$p" | tr -d " ")',
+          `if [ "$sz" -gt ${MAX_TEXT_BYTES} ]; then`,
+          isTail
+            ? '  printf "__QP_NOTE__:tail 500 lines\\n"; tail -n 500 "$p"'
+            : `  printf "__QP_NOTE__:first 200KB\\n"; head -c ${MAX_TEXT_BYTES} "$p"`,
+          'else',
+          '  cat "$p"',
+          'fi',
+        ].join("\n");
+        const opts = this.machine ? { on: this.machine, timeout: 10000 } : { timeout: 10000 };
+        const res = await exec("sh", ["-c", script, "_", targetPath], opts);
+        if (this.seq !== runId) return;
+        if (res.code !== 0) {
+          this.error = (res.stderr ?? "").trim() || `Cannot read ${this.path}`;
+        } else {
+          let out = res.stdout ?? "";
+          if (out.startsWith("__QP_NOTE__:")) {
+            const nl = out.indexOf("\n");
+            this.truncNote = nl >= 0 ? out.slice(12, nl).trim() : null;
+            out = nl >= 0 ? out.slice(nl + 1) : "";
+          }
+          this.text = out;
+        }
+      } catch (e) {
+        if (this.seq !== runId) return;
+        this.error = String(e?.message ?? e ?? "Failed to read file");
+      } finally {
+        if (this.seq === runId) {
+          this.loading = false;
+          cx.notify();
+        }
+      }
+    });
   }
 
   loadMarkdown(runId, cx) {
@@ -279,6 +336,8 @@ export default class QuickPreview extends View {
     }
 
     const isMd = this.kind === "markdown";
+    const isCode = this.kind === "code";
+    const isText = this.kind === "text";
 
     const btn = (id, label, onClick, active = false) => h_flex()
       .id(id)
@@ -341,6 +400,20 @@ export default class QuickPreview extends View {
           .tooltip(this.path)
           .child(fileNameOf(this.path))
       )
+      .when(Boolean(this.truncNote), (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .px(6)
+            .py(2)
+            .rounded(4)
+            .bg(t.working + "22")
+            .text_size(10.5)
+            .font_medium()
+            .text_color(t.working)
+            .child(this.truncNote)
+        )
+      )
       .when(isMd && this.mode === "preview" && this.headings.length >= 2, (el) =>
         el.child(
           btn(
@@ -354,11 +427,11 @@ export default class QuickPreview extends View {
           )
         )
       )
-      .when(isMd, (el) =>
+      .when(isMd || isCode, (el) =>
         el.child(
           btn(
             "qp-mode",
-            this.mode === "preview" ? "Source" : "Preview",
+            this.mode === "preview" ? (isCode ? "Raw" : "Source") : (isCode ? "Highlight" : "Preview"),
             (_e, cx) => {
               this.mode = this.mode === "preview" ? "source" : "preview";
               cx.notify();
@@ -534,6 +607,20 @@ export default class QuickPreview extends View {
           .when(this.showOutline && this.headings.length >= 2, (el) => el.child(outlineRail))
           .child(mdContent);
       }
+    } else if (isCode) {
+      if (this.mode === "source") {
+        body = v_flex().id("qp-src-scroll").flex_1().min_h(0).p(18).overflow_y_scrollbar().mode("hover")
+          .child(div().text_size(12.5).text_color(t.foreground).child(this.text));
+      } else {
+        const lang = CODE_LANG[extOf(this.path)] ?? "";
+        const fence = this.text.includes("```") ? "~~~~" : "```";
+        const fenced = `${fence}${lang}\n${this.text}\n${fence}`;
+        body = v_flex().id("qp-code-wrap").flex_1().min_h(0).p(16).overflow_y_scrollbar().mode("hover")
+          .child(TextView.markdown("qp-code-view", fenced).selectable(true).raw_html(false));
+      }
+    } else if (isText) {
+      body = v_flex().id("qp-txt-scroll").flex_1().min_h(0).p(18).overflow_y_scrollbar().mode("hover")
+        .child(div().text_size(12.5).text_color(t.foreground).child(this.text));
     } else if (this.imageRelPath) {
       const availW = Math.max(120, (this.viewSize?.width ?? 880) - 32);
       const availH = Math.max(120, (this.viewSize?.height ?? 600) - 32);

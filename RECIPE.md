@@ -1,8 +1,8 @@
-# Quick Preview
+# Remote Quick Preview
 
-Cmd-click (or Ctrl-click) any Markdown or image file path in a Herdr terminal—on your local computer or on any remote `herdr-core` (`hc`) machine—to preview it natively inside the Herdr desktop app without leaving your terminal.
+Cmd-click (or Ctrl-click) any Markdown, HTML, or image file path in a Herdr terminal—on your local computer or on any remote `herdr-core` (`hc`) machine—to preview it natively inside the Herdr desktop app without leaving your terminal.
 
-![Quick Preview](preview.png)
+![Remote Quick Preview](preview.png)
 
 ## What you see
 

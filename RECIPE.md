@@ -10,7 +10,7 @@ Cmd-click (or Ctrl-click) any Markdown, HTML, or image file path in a Herdr term
   - Left side: a colored file-type pill (`MD`, `PNG`, `JPG`, `WEBP`, `GIF`, `SVG` in `t.accent` over `t.accent + "20"`), an optional remote machine badge (`t.raised` pill with `t.muted` text when viewing a file on a remote `hc` host), and the truncated file name (`12.5px`, `t.foreground`, tooltip shows the full path).
   - Right side:
     - For images: native pixel dimensions (`W×H`, `11px`, `t.dim`).
-    - For Markdown: a `Source` / `Preview` toggle button.
+    - For Markdown: an **`Outline`** toggle button (shown when ≥ 2 headings exist) and a **`Source` / `Preview`** toggle button.
     - When opened as a floating dialog: **`New Tab`** and **`Split →`** buttons to promote the preview into a dedicated tab or right-hand split pane.
     - **`Copy path`**, **`Reload`**, and a close **`×`** button (`mods/pane/close.svg`).
 - **Body (`flex_1`, `t.background`)**:

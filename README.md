@@ -16,7 +16,7 @@ A native GPUI **Markdown & Image** quick-preview mod for the [Herdr](https://her
   - `Cmd + Click` (macOS) / `Ctrl + Click` (Linux/Windows) opens Markdown/images in a fast floating dialog (`Esc` to close).
   - Click **`New Tab`** to keep it full-width in its own tab, or **`Split →`** to dock it beside your terminal.
   - When a split preview pane is already open in the current tab, subsequent clicks reuse it in place.
-  - Markdown supports **Preview / Source** toggle and clickable relative `.md`/image links.
+  - Markdown supports a collapsible **Outline** sidebar (H1–H4 headings with click-to-jump navigation), **Preview / Source** toggle, and clickable relative `.md`/image links.
 
 ## Install
 

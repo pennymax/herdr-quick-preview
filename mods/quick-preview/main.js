@@ -1,5 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, v_flex, TextView } from "gpui-base";
+import { h_flex, v_flex, TextView, ScrollHandle } from "gpui-base";
 import { props, theme, exec, readTextFile, closeOverlay, run, checking, appHome, home, shared, panes } from "herdr";
 
 function extOf(path) {
@@ -22,6 +22,57 @@ function expandLocal(path) {
   return path.startsWith("~/") ? `${home()}/${path.slice(2)}` : path;
 }
 
+function cleanHeadingTitle(raw) {
+  return (raw ?? "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_~]/g, "")
+    .trim();
+}
+
+function parseMarkdownSections(text) {
+  const lines = (text ?? "").split(/\r?\n/);
+  const sections = [];
+  const headings = [];
+  let buf = [];
+  let inFence = false;
+  let fenceChar = "";
+
+  const flush = () => {
+    if (!buf.length) return;
+    sections.push(buf.join("\n"));
+    buf = [];
+  };
+
+  for (const line of lines) {
+    const fence = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      const ch = fence[1][0];
+      if (!inFence) { inFence = true; fenceChar = ch; }
+      else if (ch === fenceChar) { inFence = false; fenceChar = ""; }
+      buf.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const hm = line.match(/^(#{1,4})\s+(.+?)\s*#*$/);
+      if (hm) {
+        flush();
+        const sectionIndex = sections.length;
+        headings.push({
+          level: hm[1].length,
+          title: cleanHeadingTitle(hm[2]),
+          sectionIndex,
+        });
+        buf.push(line);
+        continue;
+      }
+    }
+    buf.push(line);
+  }
+  flush();
+  if (!sections.length && text) sections.push(text);
+  return { sections, headings };
+}
+
 export default class QuickPreview extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -32,6 +83,11 @@ export default class QuickPreview extends View {
     this.sourcePane = p.sourcePane ?? null;
     this.lastTargetSeq = this.tabId ? ((shared("quick-preview.target") ?? {})[this.tabId]?.seq ?? 0) : 0;
     this.mode = "preview"; // "preview" | "source" (for markdown)
+    this.showOutline = true;
+    this.activeHeading = -1;
+    this.sections = [];
+    this.headings = [];
+    this.mdScroll = ScrollHandle.new();
     this.loading = true;
     this.error = null;
     this.text = "";
@@ -78,6 +134,10 @@ export default class QuickPreview extends View {
           this.error = `File not found: ${this.path}`;
         } else {
           this.text = content;
+          const parsed = parseMarkdownSections(content);
+          this.sections = parsed.sections;
+          this.headings = parsed.headings;
+          this.activeHeading = parsed.headings.length ? parsed.headings[0].sectionIndex : -1;
         }
       } catch (e) {
         if (this.seq !== runId) return;
@@ -281,6 +341,19 @@ export default class QuickPreview extends View {
           .tooltip(this.path)
           .child(fileNameOf(this.path))
       )
+      .when(isMd && this.mode === "preview" && this.headings.length >= 2, (el) =>
+        el.child(
+          btn(
+            "qp-outline",
+            "Outline",
+            (_e, cx) => {
+              this.showOutline = !this.showOutline;
+              cx.notify();
+            },
+            this.showOutline
+          )
+        )
+      )
       .when(isMd, (el) =>
         el.child(
           btn(
@@ -376,13 +449,90 @@ export default class QuickPreview extends View {
         body = v_flex().id("qp-src-scroll").flex_1().min_h(0).p(18).overflow_y_scrollbar().mode("hover")
           .child(div().text_size(12.5).text_color(t.foreground).child(this.text));
       } else {
-        body = v_flex().id("qp-md-wrap").flex_1().min_h(0).p(20).overflow_y_scrollbar().mode("hover")
+        const minLevel = this.headings.length ? Math.min(...this.headings.map((h) => h.level)) : 1;
+        const outlineRail = v_flex()
+          .id("qp-outline-rail")
+          .w(220)
+          .flex_none()
+          .h_full()
+          .min_h(0)
+          .bg(t.chrome)
+          .border_r(1)
+          .border_color(t.border)
+          .p(10)
+          .gap(2)
+          .overflow_y_scrollbar()
+          .mode("hover")
           .child(
-            TextView.markdown("qp-md-view", this.text)
-              .selectable(true)
-              .raw_html(false)
-              .on_link_click((url, cx) => this.openLinkedPath(url, cx))
+            div()
+              .px(8)
+              .pb(6)
+              .text_size(11)
+              .font_semibold()
+              .text_color(t.dim)
+              .child("OUTLINE")
+          )
+          .children(
+            this.headings.map((h, idx) => {
+              const active = this.activeHeading === h.sectionIndex;
+              const indent = 8 + Math.max(0, h.level - minLevel) * 12;
+              return h_flex()
+                .id(`qp-h-${idx}`)
+                .pl(indent)
+                .pr(8)
+                .py(5)
+                .rounded(5)
+                .cursor_pointer()
+                .when(active, (el) => el.bg(t.accent + "1f"))
+                .hover((s) => s.bg(active ? t.accent + "28" : t.hover))
+                .tooltip(h.title)
+                .on_click((_e, cx) => {
+                  this.activeHeading = h.sectionIndex;
+                  this.mdScroll.scroll_to_item(h.sectionIndex);
+                  cx.notify();
+                })
+                .child(
+                  div()
+                    .flex_1()
+                    .min_w(0)
+                    .truncate()
+                    .text_size(h.level <= minLevel ? 12 : 11.5)
+                    .when(h.level <= minLevel || active, (el) => el.font_medium())
+                    .text_color(active ? t.accent : h.level <= minLevel ? t.foreground : t.muted)
+                    .child(h.title)
+                );
+            })
           );
+
+        const mdContent = v_flex()
+          .id("qp-md-wrap")
+          .flex_1()
+          .min_w(0)
+          .min_h(0)
+          .p(20)
+          .gap(10)
+          .overflow_y_scrollbar()
+          .mode("hover")
+          .track_scroll(this.mdScroll)
+          .children(
+            (this.sections.length ? this.sections : [this.text]).map((sec, i) =>
+              div()
+                .id(`qp-sec-wrap-${i}`)
+                .flex_none()
+                .child(
+                  TextView.markdown(`qp-md-sec-${i}`, sec)
+                    .selectable(true)
+                    .raw_html(false)
+                    .on_link_click((url, cx) => this.openLinkedPath(url, cx))
+                )
+            )
+          );
+
+        body = h_flex()
+          .flex_1()
+          .min_h(0)
+          .when(this.showOutline && this.headings.length >= 2, (el) => el.child(outlineRail))
+          .child(mdContent);
       }
     } else if (this.imageRelPath) {
       const availW = Math.max(120, (this.viewSize?.width ?? 880) - 32);

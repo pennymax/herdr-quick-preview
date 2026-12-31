@@ -1,8 +1,11 @@
-import { run, panes, shared, setShared, terminalRows, openOverlay } from "herdr";
+import { run, panes, spaces, shared, setShared, terminalRows, openOverlay, appHome, home } from "herdr";
 
 const MD_RE = /\.(md|markdown)$/i;
 const IMG_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
-const FULL_PATH_RE = /(?:file:\/\/(?:localhost)?|\/|~\/|\.\.?\/)[^\s"'`<>()[\]]+\.(?:md|markdown|png|jpe?g|webp|gif|svg)(?:[:#][^\s"'`<>()[\]]*)?/gi;
+const HTML_RE = /\.html?$/i;
+const FULL_PATH_RE = /(?:file:\/\/(?:localhost)?|\/|~\/|\.\.?\/)[^\s"'`<>()[\]]+\.(?:md|markdown|html?|png|jpe?g|webp|gif|svg)(?:[:#][^\s"'`<>()[\]]*)?/gi;
+
+const TB_BIN = "/opt/homebrew/bin/terminal-browser";
 
 function cleanPath(raw) {
   let s = (raw ?? "").trim();
@@ -10,9 +13,13 @@ function cleanPath(raw) {
     try { s = decodeURIComponent(s.slice(7)); } catch { s = s.slice(7); }
     if (s.startsWith("localhost/")) s = s.slice(9);
   }
-  // Strip trailing :line, :line:col, :line-end, or #L... anchor
   s = s.replace(/(?::\d+(?::\d+|-\d+)?|#L?\d+(?:-L?\d+)?)$/i, "");
   return s;
+}
+
+function fileNameOf(path) {
+  const parts = (path ?? "").split("/");
+  return parts[parts.length - 1] || path || "preview.html";
 }
 
 function rowText(row) {
@@ -29,11 +36,9 @@ function reconstructWrappedPath(terminal, raw) {
   if (!snap || !snap.rows?.length) return null;
 
   const lines = snap.rows.map(rowText);
-  // Search bottom-up for the row containing the clicked fragment
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].includes(raw)) continue;
 
-    // Expand upward across soft-wrapped rows or TUI hard-wrapped path continuations
     let top = i;
     while (top > 0) {
       const prevRow = snap.rows[top - 1];
@@ -49,7 +54,6 @@ function reconstructWrappedPath(terminal, raw) {
       top--;
     }
 
-    // Expand downward across soft-wrapped rows
     let bot = i;
     while (bot < snap.rows.length - 1 && snap.rows[bot].wrapped) {
       bot++;
@@ -69,11 +73,43 @@ function reconstructWrappedPath(terminal, raw) {
   return null;
 }
 
+async function openHtmlInTerminalBrowser(path, machine, sourceSpace) {
+  const fname = fileNameOf(path);
+  const localSpace = spaces().find((s) => !s.machine)?.id ?? sourceSpace;
+
+  if (!machine) {
+    const absPath = path.startsWith("~/") ? `${home()}/${path.slice(2)}` : path;
+    run("tab.new", {
+      name: fname,
+      ...(localSpace ? { space: localSpace } : {}),
+      argv: [
+        "sh",
+        "-c",
+        `if [ -n "\${HC_TERMINAL_ID:-}" ]; then mkdir -p "$HOME/.config/herdr-app/data/tb-urls"; printf '%s' "$1" > "$HOME/.config/herdr-app/data/tb-urls/\${HC_TERMINAL_ID}.url"; trap 'rm -f "$HOME/.config/herdr-app/data/tb-urls/\${HC_TERMINAL_ID}.url"' EXIT; fi; "${TB_BIN}" open "$1"`,
+        "_",
+        absPath,
+      ],
+    });
+    return "handled";
+  }
+
+  // Remote machine: run wrapper script in local tab so remote HTTP server
+  // stays alive for the exact lifetime of the tab and exits automatically on close.
+  const helper = `${appHome()}/mods/quick-preview/open-remote-html.sh`;
+  run("tab.new", {
+    name: `${machine}:${fname}`,
+    ...(localSpace ? { space: localSpace } : {}),
+    argv: [helper, machine, path],
+  });
+  return "handled";
+}
+
 export async function handleLink(click) {
   const machine = click?.source?.machine ?? null;
   const cwd = click?.source?.cwd ?? null;
   const sourcePane = click?.source?.pane ?? null;
   const tabId = click?.source?.tab ?? null;
+  const sourceSpace = click?.source?.space ?? null;
   const terminal = click?.source?.terminal ?? null;
 
   let path = click?.link?.path || null;
@@ -84,11 +120,14 @@ export async function handleLink(click) {
   }
   if (!path) return "pass";
 
-  // Resolve relative path against source terminal's cwd
   if (!path.startsWith("/") && !path.startsWith("~/") && cwd) {
     const base = cwd.endsWith("/") ? cwd.slice(0, -1) : cwd;
     const rel = path.startsWith("./") ? path.slice(2) : path;
     path = `${base}/${rel}`;
+  }
+
+  if (HTML_RE.test(path)) {
+    return await openHtmlInTerminalBrowser(path, machine, sourceSpace);
   }
 
   let kind = null;

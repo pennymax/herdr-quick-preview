@@ -22,7 +22,8 @@ Cmd-click (or Ctrl-click) any Markdown or image file path in a Herdr terminal—
 ## How it behaves
 
 - **Cmd/Ctrl-click a file path in any terminal**:
-  - Matches `.md`, `.markdown`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.svg` (including paths with trailing `:line`, `:line:col`, or `#L...` suffixes).
+  - Matches `.md`, `.markdown`, `.html`, `.htm`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.svg` (including paths with trailing `:line`, `:line:col`, or `#L...` suffixes).
+  - For `.html` / `.htm`: opens a new local Herdr tab running `terminal-browser open <path|url>`. On remote `hc` machines, `open-remote-html.sh` resolves the machine's SSH target via `hc machine ls --json`, starts a foreground Python `SimpleHTTPRequestHandler` bound to the remote host's private/mesh IP on an ephemeral port (automatically killed when the tab closes), and records the live URL in `~/.config/herdr-app/data/tb-urls/<HC_TERMINAL_ID>.url` so a pane header can offer an `Open in Browser ↗` action.
   - If the clicked path was wrapped across multiple terminal lines in a narrow pane, `link.js` reads the surrounding terminal rows via `terminalRows()` and reconstructs the complete unbroken path.
   - If the current tab does not already have a `quick-preview` split pane, opens a `960×700` floating dialog (`Esc` closes it).
   - If the current tab already has a `quick-preview` split pane open on the right, updates that existing pane in place via `shared("quick-preview.target")` instead of creating additional splits.
